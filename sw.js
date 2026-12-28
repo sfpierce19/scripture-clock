@@ -4,19 +4,7 @@
  * the tablet picks up the new files (it also reloads itself nightly).
  */
 var VERSION = 'scripture-clock-1.0.0';
-var FILES = [
-  './',
-  'index.html',
-  'css/style.css',
-  'js/app.js',
-  'js/themes.js',
-  'js/data-bsb.js',
-  'fonts/cinzel.woff2',
-  'fonts/cormorant.woff2',
-  'manifest.webmanifest',
-  'icons/icon-192.png',
-  'icons/icon-512.png'
-];
+var FILES = ['./', 'index.html'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
