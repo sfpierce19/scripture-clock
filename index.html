@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Scripture Clock</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/cinzel.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- The clock face -->
+  <main id="clock" aria-live="polite">
+    <div id="stage">
+      <div id="topline">
+        <span id="date"></span>
+        <span id="favMark" aria-label="Favorite">&#9829;</span>
+      </div>
+      <div id="verseBox"><p id="verse"></p></div>
+      <div id="ornament" aria-hidden="true">
+        <svg viewBox="0 0 40 64" width="40" height="64">
+          <path d="M20 4 V60 M8 20 H32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square"/>
+        </svg>
+      </div>
+      <div id="ref"><span id="refBook"></span><span id="refNum"></span></div>
+      <div id="sub"></div>
+    </div>
+  </main>
+
+  <!-- Feedback overlays -->
+  <div id="toast" aria-live="assertive"><div id="toastIcon">&#9829;</div><div id="toastText"></div></div>
+  <div id="ring" aria-hidden="true">
+    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg>
+    <span>Keep holding for settings</span>
+  </div>
+
+  <!-- Settings (opened with a 3-second long-press) -->
+  <section id="settings" hidden></section>
+
+  <script src="js/data-bsb.js"></script>
+  <script src="js/themes.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
