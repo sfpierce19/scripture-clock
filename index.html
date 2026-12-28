@@ -316,7 +316,32 @@ input[type="text"] { width: 100%; }
 .inline { display: inline-block; }
 .mt { margin-top: 12px; }
 
+/* ===== Sleep hours: completely black screen ===== */
+html[data-sleep="true"] #stage { visibility: hidden; }
+html[data-sleep="true"], html[data-sleep="true"] body { background: #000 !important; }
+
+/* ===== Problem report (only shows if something breaks) ===== */
+#oops {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  padding: 12px 18px; background: #fff3cd; color: #333;
+  font: 15px/1.4 Georgia, serif; display: none;
+}
+
 </style>
+  <script>
+    /* If anything goes wrong, show the reason on screen instead of a blank page,
+       then try again in 2 minutes. */
+    window.onerror = function (msg, src, line) {
+      try {
+        var el = document.getElementById('oops');
+        if (el) {
+          el.style.display = 'block';
+          el.textContent = 'Scripture Clock hit a problem: ' + msg + ' (line ' + line + '). It will retry in 2 minutes. If this keeps happening, send a photo of this message.';
+        }
+        if (!window.__retry) { window.__retry = setTimeout(function () { location.reload(); }, 120000); }
+      } catch (e) {}
+    };
+  </script>
 </head>
 <body>
   <!-- The clock face -->
@@ -326,7 +351,7 @@ input[type="text"] { width: 100%; }
         <span id="date"></span>
         <span id="favMark" aria-label="Favorite">&#9829;</span>
       </div>
-      <div id="verseBox"><p id="verse"></p></div>
+      <div id="verseBox"><p id="verse">Loading Scripture Clock…</p></div>
       <div id="ornament" aria-hidden="true">
         <svg viewBox="0 0 40 64" width="40" height="64">
           <path d="M20 4 V60 M8 20 H32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square"/>
@@ -343,6 +368,8 @@ input[type="text"] { width: 100%; }
     <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/></svg>
     <span>Keep holding for settings</span>
   </div>
+
+  <div id="oops"></div>
 
   <!-- Settings (opened with a 3-second long-press) -->
   <section id="settings" hidden></section>
@@ -408,7 +435,7 @@ window.CLOCK_THEMES = {
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
   var STORE_KEY = 'scriptureClock.v1';
 
   var DATA = window.BIBLE_DATA;
@@ -493,6 +520,7 @@ window.CLOCK_THEMES = {
     favorites: [],        // [{k:"48:4:2", added: timestamp}]
     favWeight: 4,
     night: { mode: 'auto', start: '21:00', end: '06:30' },
+    sleep: { enabled: true, start: '21:00', end: '08:00' },  // screen goes black overnight
     showDate: true,
     showCross: true,
     fade: true,
@@ -505,14 +533,24 @@ window.CLOCK_THEMES = {
   function load() {
     var s = clone(DEFAULTS);
     try {
+      if (/[?&]reset=1/.test(location.search)) localStorage.removeItem(STORE_KEY);
       var raw = localStorage.getItem(STORE_KEY);
       if (raw) {
         var o = JSON.parse(raw);
-        for (var key in o) if (o.hasOwnProperty(key)) s[key] = o[key];
+        for (var key in o) if (o.hasOwnProperty(key) && DEFAULTS.hasOwnProperty(key)) s[key] = o[key];
         s.night = Object.assign({}, DEFAULTS.night, o.night || {});
+        s.sleep = Object.assign({}, DEFAULTS.sleep, o.sleep || {});
       }
-    } catch (e) { /* ignore broken storage */ }
+    } catch (e) { s = clone(DEFAULTS); }
+    // Repair odd values so a bad saved setting can never blank the clock.
+    if (!s.selection || typeof s.selection !== 'object') s.selection = clone(DEFAULTS.selection);
+    if (!(s.selection.custom instanceof Array)) s.selection.custom = [];
+    if (!(s.rules instanceof Array)) s.rules = [];
+    s.rules = s.rules.filter(function (r) { return r && r.selection; });
+    if (!(s.favorites instanceof Array)) s.favorites = [];
     if (!THEMES[s.theme]) s.theme = 'classic';
+    if (!(s.textScale > 0)) s.textScale = 1;
+    if (!(s.favWeight > 0)) s.favWeight = 4;
     return s;
   }
   function save() {
@@ -699,11 +737,13 @@ window.CLOCK_THEMES = {
   // ------------------------------------------------------------- rendering
   var current = null;      // last result from choose()
   var lastMinuteKey = '';
+  var lastSleep = null;
 
   function applyTheme() {
     var d = now();
     var th = THEMES[S.theme] || THEMES.classic;
-    var dark = S.night.mode === 'dark' || (S.night.mode === 'auto' && isNight(d));
+    var asleep = isAsleep(d);
+    var dark = asleep || S.night.mode === 'dark' || (S.night.mode === 'auto' && isNight(d));
     var pal = dark ? th.dark : th.light;
     var root = document.documentElement, st = root.style;
     st.setProperty('--bg', pal.bg);
@@ -713,12 +753,23 @@ window.CLOCK_THEMES = {
     st.setProperty('--verse-font', th.verseFont);
     st.setProperty('--ref-font', th.refFont);
     root.setAttribute('data-mode', dark ? 'dark' : 'light');
+    root.setAttribute('data-sleep', asleep ? 'true' : 'false');
     root.setAttribute('data-ornament', S.showCross && th.ornament !== 'none' ? 'cross' : 'none');
     root.setAttribute('data-showdate', S.showDate ? 'true' : 'false');
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', pal.bg);
   }
   function toMin(hhmm) { var p = (hhmm || '0:0').split(':'); return (+p[0]) * 60 + (+p[1]); }
+  // Sleep hours: the screen goes fully black. A tap "peeks" at the clock for a minute.
+  var peekUntil = 0;
+  function inRange(d, start, end) {
+    var m = d.getHours() * 60 + d.getMinutes(), a = toMin(start), b = toMin(end);
+    if (a === b) return false;
+    return a < b ? (m >= a && m < b) : (m >= a || m < b);
+  }
+  function isAsleep(d) {
+    return !!(S.sleep && S.sleep.enabled && inRange(d, S.sleep.start, S.sleep.end) && Date.now() > peekUntil);
+  }
   function isNight(d) {
     var m = d.getHours() * 60 + d.getMinutes(), a = toMin(S.night.start), b = toMin(S.night.end);
     if (a === b) return false;
@@ -755,6 +806,8 @@ window.CLOCK_THEMES = {
   function update(force) {
     var d = now();
     var key = ymd(d) + ' ' + d.getHours() + ':' + d.getMinutes();
+    var sleepNow = isAsleep(d);
+    if (sleepNow !== lastSleep) { lastSleep = sleepNow; applyTheme(); }
     if (!force && key === lastMinuteKey) return;
     lastMinuteKey = key;
     applyTheme();
@@ -818,6 +871,7 @@ window.CLOCK_THEMES = {
     var dur = Date.now() - press.t;
     cancelPress();
     if (dur < 400) {
+      if (isAsleep(now())) { peekUntil = Date.now() + 60000; lastTapTime = 0; update(true); return; }
       var t = Date.now();
       if (t - lastTapTime < 420) { lastTapTime = 0; toggleFavorite(); }
       else lastTapTime = t;
@@ -1014,6 +1068,11 @@ window.CLOCK_THEMES = {
       h += '<div class="s-row"><label>Night starts</label><input type="time" id="nightStart" value="' + esc(S.night.start) + '"></div>' +
         '<div class="s-row"><label>Morning starts</label><input type="time" id="nightEnd" value="' + esc(S.night.end) + '"></div>';
     }
+    h += '<div class="s-row"><label>Sleep hours (screen goes black; tap to peek)</label>' + toggleHtml('sleepOn', S.sleep.enabled) + '</div>';
+    if (S.sleep.enabled) {
+      h += '<div class="s-row"><label>Go to sleep at</label><input type="time" id="sleepStart" value="' + esc(S.sleep.start) + '"></div>' +
+        '<div class="s-row"><label>Wake up at</label><input type="time" id="sleepEnd" value="' + esc(S.sleep.end) + '"></div>';
+    }
     h += '<div class="s-row"><label>Style</label>' + selectHtml('theme', themeOpts, S.theme) + '</div>' +
       '<div class="s-row"><label>Verse text size</label>' +
       selectHtml('textScale', [[0.85, 'Smaller'], [1, 'Normal'], [1.15, 'Larger']], S.textScale) + '</div>' +
@@ -1187,6 +1246,9 @@ window.CLOCK_THEMES = {
     else if (id === 'nightStart') S.night.start = t.value || S.night.start;
     else if (id === 'nightEnd') S.night.end = t.value || S.night.end;
     else if (id === 'theme') S.theme = t.value;
+    else if (id === 'sleepOn') S.sleep.enabled = t.checked;
+    else if (id === 'sleepStart') S.sleep.start = t.value || S.sleep.start;
+    else if (id === 'sleepEnd') S.sleep.end = t.value || S.sleep.end;
     else if (id === 'textScale') S.textScale = +t.value;
     else if (id === 'showDate' || id === 'showCross' || id === 'fade' || id === 'padMinutes') S[id] = t.checked;
     else if (id === 'ruleName') { r.name = t.value; return; }

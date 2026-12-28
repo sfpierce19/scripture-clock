@@ -3,7 +3,7 @@
  * running if the Wi-Fi drops. When you publish changes, bump VERSION so
  * the tablet picks up the new files (it also reloads itself nightly).
  */
-var VERSION = 'scripture-clock-1.0.0';
+var VERSION = 'scripture-clock-1.1.0';
 var FILES = ['./', 'index.html'];
 
 self.addEventListener('install', function (e) {
@@ -20,7 +20,9 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    // "no-cache" = always ask GitHub if there's a newer version (cheap when nothing changed),
+    // so updates show up on the next reload without changing the address.
+    fetch(e.request, { cache: 'no-cache' }).then(function (res) {
       if (res && res.ok && new URL(e.request.url).origin === location.origin) {
         var copy = res.clone();
         caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
